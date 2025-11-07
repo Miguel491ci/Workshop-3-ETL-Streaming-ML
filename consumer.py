@@ -1,6 +1,6 @@
 # ============================================================
-# 📥 KAFKA CONSUMER - MODO TEST
-# Hace one-hot encoding de Region, escala, predice y guarda
+# 📥 KAFKA CONSUMER - Streaming Final (usa datos listos del Producer)
+# Recibe dataset limpio y escalado, predice y guarda en MySQL
 # ============================================================
 
 from kafka import KafkaConsumer
@@ -8,11 +8,11 @@ import json
 import pickle
 import pandas as pd
 import mysql.connector
-from sklearn.preprocessing import OneHotEncoder
+import numpy as np
 
-# ------------------------------------------
-# 🔹 1. Configuración MySQL
-# ------------------------------------------
+# ============================================================
+# 🔧 1. Configuración MySQL
+# ============================================================
 DB_CONFIG = {
     'host': 'localhost',
     'user': 'root',
@@ -20,9 +20,9 @@ DB_CONFIG = {
     'database': 'happiness_streaming'
 }
 
-# ------------------------------------------
-# 🔹 2. Cargar modelo y scaler
-# ------------------------------------------
+# ============================================================
+# 🤖 2. Cargar modelo y scaler
+# ============================================================
 with open('happiness_model.pkl', 'rb') as f:
     model = pickle.load(f)
 
@@ -31,96 +31,65 @@ with open('scaler.pkl', 'rb') as f:
 
 print("✅ Modelo y scaler cargados correctamente.")
 
-# ------------------------------------------
-# 🔹 3. Cargar categorías de región (mismo orden que en entrenamiento)
-# ------------------------------------------
-# ⚠️ IMPORTANTE: debe coincidir con las regiones presentes en el modelo entrenado
-REGION_CATEGORIES = [
-    'Western Europe', 'North America',
-    'Middle East and Northern Africa', 'Latin America and Caribbean',
-    'Southeastern Asia', 'Central and Eastern Europe', 'Eastern Asia',
-    'Sub-Saharan Africa', 'Southern Asia'
-]
-
-encoder = OneHotEncoder(categories=[REGION_CATEGORIES], handle_unknown='ignore', sparse_output=False)
-
-# Crear DataFrame ficticio para ajustar encoder
-encoder.fit(pd.DataFrame(REGION_CATEGORIES, columns=['Region']))
-
-# ------------------------------------------
-# 🔹 4. Conexión a MySQL
-# ------------------------------------------
+# ============================================================
+# 💾 3. Conexión a MySQL
+# ============================================================
 conn = mysql.connector.connect(**DB_CONFIG)
 cursor = conn.cursor()
 
-# ------------------------------------------
-# 🔹 5. Configurar Kafka Consumer
-# ------------------------------------------
+# ============================================================
+# 📡 4. Configurar Kafka Consumer
+# ============================================================
 consumer = KafkaConsumer(
     'happiness_stream',
     bootstrap_servers=['localhost:9092'],
-    group_id='happiness_consumer_group',   # 👈 nombre fijo
+    group_id='happiness_consumer_group',
     value_deserializer=lambda x: json.loads(x.decode('utf-8')),
     auto_offset_reset='earliest',
     enable_auto_commit=True
 )
 
-print("📡 Esperando mensajes de Kafka...\n")
+print("\n📡 Esperando mensajes del topic 'happiness_stream'...\n")
 
-# ------------------------------------------
-# 🔹 6. Procesar mensajes (modo test)
-# ------------------------------------------
+# ============================================================
+# 🚀 5. Procesar mensajes
+# ============================================================
 for message in consumer:
     record = message.value
-    print(f"📥 Recibido: {record.get('Country', 'N/A')}")
+    print(f"📥 Recibido registro de {record.get('Country', 'N/A')} ({record.get('Set')})")
 
-    # Crear DataFrame con un solo registro
     df_record = pd.DataFrame([record])
 
-    # ================================
-    # 🔸 One-hot encoding de Region
-    # ================================
-    region_encoded = encoder.transform(df_record[['Region']])
-    region_encoded_df = pd.DataFrame(
-        region_encoded,
-        columns=[f"Region_{cat}" for cat in REGION_CATEGORIES]
-    )
-
-    # ================================
-    # 🔸 Combinar features
-    # ================================
-    numeric_features = [
-        'GDP per capita', 'Social support', 'Healthy life expectancy',
-        'Freedom', 'Perceptions of corruption', 'Generosity', 'Year'
+    # 🔹 Separar las columnas que usaremos para predicción
+    feature_cols = [
+        c for c in df_record.columns
+        if c not in ['Country', 'Year', 'Region', 'Score', 'Set', 'Prediction']
     ]
 
+    X_input = df_record[feature_cols]
 
-    df_model_input = pd.concat([df_record[numeric_features], region_encoded_df], axis=1)
+    # 🔹 Asegurar mismo orden que en entrenamiento
+    X_input = X_input.reindex(columns=scaler.feature_names_in_, fill_value=0)
 
-    # Reordenar columnas al orden del scaler
-    df_model_input = df_model_input.reindex(columns=scaler.feature_names_in_, fill_value=0)
-
-    # Escalar
-    X_scaled = scaler.transform(df_model_input)
-
-    # ================================
-    # 🔸 Predicción
-    # ================================
-    y_pred = float(model.predict(X_scaled)[0])
+    # 🔹 Predicción (sin reescalar, ya viene escalado)
+    y_pred = float(model.predict(X_input)[0])
     y_actual = float(df_record['Score'].values[0])
+    error_abs = abs(y_pred - y_actual)
 
-    # ================================
-    # 🔸 Guardar en MySQL
-    # ================================
+    # =====================================================
+    # 💾 Guardar en MySQL
+    # =====================================================
     cursor.execute('''
         INSERT INTO predictions
-        (country, region, year, gdp_per_capita, social_support, healthy_life_expectancy,
-        freedom, generosity, perceptions_of_corruption, predicted_score, actual_score)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        (country, region, year, set_type, gdp_per_capita, social_support,
+        healthy_life_expectancy, freedom, generosity, perceptions_of_corruption,
+        predicted_score, actual_score, error_abs)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
     ''', (
         df_record['Country'].values[0],
-        df_record['Region'].values[0],
+        df_record.get('Region', ['N/A'])[0],
         int(df_record['Year'].values[0]),
+        df_record['Set'].values[0],
         float(df_record['GDP per capita'].values[0]),
         float(df_record['Social support'].values[0]),
         float(df_record['Healthy life expectancy'].values[0]),
@@ -128,8 +97,10 @@ for message in consumer:
         float(df_record['Generosity'].values[0]),
         float(df_record['Perceptions of corruption'].values[0]),
         y_pred,
-        y_actual
+        y_actual,
+        error_abs
     ))
 
     conn.commit()
-    print(f"✅ Guardado: {record['Country']} → Predicho={y_pred:.3f} | Real={y_actual:.3f}\n")
+    print(f"✅ Guardado en BD: {record['Country']} | Pred={y_pred:.3f} | Real={y_actual:.3f} | Error={error_abs:.3f}\n")
+

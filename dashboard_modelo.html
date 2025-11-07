@@ -1,0 +1,115 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard de Rendimiento del Modelo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: #f5f6fa;
+            margin: 0;
+            padding: 30px;
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+        }
+        .metricas {
+            display: flex;
+            justify-content: center;
+            gap: 40px;
+            background-color: white;
+            border-radius: 12px;
+            padding: 15px 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            width: fit-content;
+            margin: 0 auto 30px auto;
+        }
+        .metric h2 { margin: 0; font-size: 16px; color: #7f8c8d; }
+        .metric p { margin: 5px 0 0; font-size: 22px; color: #2c3e50; font-weight: bold; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            grid-gap: 25px;
+            justify-items: center;
+        }
+        img { width: 90%; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+        select { display: block; margin: 0 auto 20px auto; padding: 8px 15px; border-radius: 8px; font-size: 16px; }
+        .map {
+            width: 90%;
+            height: 500px;
+            border: none;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        .card {
+            background: white;
+            padding: 15px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            width: 95%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .card img {
+            width: 100%;
+            border-radius: 10px;
+        }
+                 
+    </style>
+</head>
+<body>
+    <h1> Dashboard de Rendimiento del Modelo</h1>
+
+    <div class="metricas">
+        <div class="metric"><h2>R²</h2><p>0.811</p></div>
+        <div class="metric"><h2>MAE</h2><p>0.377</p></div>
+        <div class="metric"><h2>RMSE</h2><p>0.490</p></div>
+    </div>
+
+    <select id="filtro">
+        <option value="All">All</option>
+        <option value="Train">Train</option>
+        <option value="Test">Test</option>
+    </select>
+
+    <div class="grid">
+        <!-- Gráficos filtrables -->
+        <div class="card"><img id="scatter" src="graficos/scatter_All.png" alt="Predicho vs Real"></div>
+        <!-- Gráfico fijo -->
+        <div class="card"><img src="graficos/coeficientes_modelo.png" alt="Coeficientes del Modelo"></div>
+        <div class="card"><img id="error_year" src="graficos/error_year_All.png" alt="Error por Año"></div>
+        <div class="card"><img id="line_scores" src="graficos/line_scores_All.png" alt="Score por Año"></div>
+        <div class="card"><img id="top_countries" src="graficos/top_countries_All.png" alt="Top Países Felices"></div>
+        <div class="card"><img id="top_error" src="graficos/top_error_All.png" alt="Países con mayor error"></div>
+
+
+    </div>
+
+    <h2 style="text-align:center; margin-top:40px;">🌍 Global Maps</h2>
+
+    <div class="card" style="width: 100%; height: 550px;">
+        <iframe src="graficos/world_map_predicted.html" style="width:100%; height:100%; border: none; border-radius: 10px;"></iframe>
+    </div>
+
+    <div class="card" style="width: 100%; height: 550px; margin-top: 20px;">
+        <iframe src="graficos/world_map_real.html" style="width:100%; height:100%; border: none; border-radius: 10px;"></iframe>
+    </div>
+
+
+    <script>
+        const filtro = document.getElementById('filtro');
+        filtro.addEventListener('change', function() {
+            const set = this.value;
+            document.getElementById('scatter').src = `graficos/scatter_${set}.png`;
+            document.getElementById('error_year').src = `graficos/error_year_${set}.png`;
+            document.getElementById('line_scores').src = `graficos/line_scores_${set}.png`;
+            document.getElementById('top_countries').src = `graficos/top_countries_${set}.png`;
+            document.getElementById('top_error').src = `graficos/top_error_${set}.png`;
+        });
+    </script>
+</body>
+</html>
